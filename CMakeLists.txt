@@ -65,7 +65,7 @@ set(ALL_TARGETS ${PROJECT_NAME})
 #! Project main executable source compilation
 #! Change your executable name to match a target, and add sources!
 #  You can add other executables as needed.
-add_executable(${PROJECT_NAME} src/bencode-parser.cpp src/torrent.cpp src/socket.cpp main.cpp)
+add_executable(${PROJECT_NAME} src/bencode-parser.cpp src/torrent.cpp src/socket.cpp src/tracker.cpp main.cpp)
 
 #! Add external packages
 # Uncomment if you need Boost or other packages

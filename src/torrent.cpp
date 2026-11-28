@@ -76,14 +76,33 @@ TorrentFile loadTorrentFile(const std::filesystem::path& path) {
     }
     torrent.name = name_val.asString();
 
-    if (info.contains("files")) {
-        throw std::runtime_error("Multi-file torrents are not supported");
+    if (auto it = info.find("files"); it != info.end()) {
+        if (!it->second.isList()) {
+            throw std::runtime_error("'files' must be a list");
+        }
+        std::int64_t total_length = 0;
+        for (const bencode::Value& f : it->second.asList()) {
+            if (!f.isDict()) {
+                throw std::runtime_error("Each entry in 'files' must be a dictionary");
+            }
+            const bencode::Value& flen = requireKey(f.asDict(), "length");
+            if (!flen.isInt() || flen.asInt() < 0) {
+                throw std::runtime_error("Invalid file length in 'files'");
+            }
+            total_length += flen.asInt();
+        }
+        torrent.length = total_length;
+    } else {
+        const bencode::Value& length_val = requireKey(info, "length");
+        if (!length_val.isInt()) {
+            throw std::runtime_error("'length' must be an integer");
+        }
+        torrent.length = length_val.asInt();
     }
-    const bencode::Value& length_val = requireKey(info, "length");
-    if (!length_val.isInt() || length_val.asInt() <= 0) {
-        throw std::runtime_error("Field 'length' must be a positive integer");
+
+    if (torrent.length <= 0) {
+        throw std::runtime_error("Total torrent length must be positive");
     }
-    torrent.length = length_val.asInt();
 
     const bencode::Value& piece_len_val = requireKey(info, "piece length");
     if (!piece_len_val.isInt() || piece_len_val.asInt() <= 0) {
