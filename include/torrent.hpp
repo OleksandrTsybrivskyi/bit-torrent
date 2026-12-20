@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include <span>
 
 using Sha1Hash = std::array<std::uint8_t, 20>;
 
@@ -20,5 +21,7 @@ struct TorrentFile {
 
 TorrentFile loadTorrentFile(const std::filesystem::path& path);
 std::string toHex(const Sha1Hash& hash);
+Sha1Hash computeSha1(std::string_view data);
+Sha1Hash computeSha1(std::span<const std::uint8_t> data);
 
 #endif // TORRENT_HPP

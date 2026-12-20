@@ -9,32 +9,36 @@
 
 namespace {
 
-std::string readFileBinary(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    if (!file) {
-        throw std::runtime_error("Failed to open torrent file: " + path.string());
+    std::string readFileBinary(const std::filesystem::path& path) {
+        std::ifstream file(path, std::ios::binary | std::ios::ate);
+        if (!file) {
+            throw std::runtime_error("Failed to open torrent file: " + path.string());
+        }
+
+        std::streampos file_size = file.tellg();
+        if (file_size < 0) {
+            throw std::runtime_error("Failed to determine file size");
+        }
+
+        std::string content(static_cast<std::size_t>(file_size), '\0');
+        file.seekg(0, std::ios::beg);
+        if (file_size > 0 && !file.read(content.data(), static_cast<std::streamsize>(file_size))) {
+            throw std::runtime_error("Failed to read torrent file");
+        }
+
+        return content;
     }
 
-    std::streampos file_size = file.tellg();
-    if (file_size < 0) {
-        throw std::runtime_error("Failed to determine file size");
+    const bencode::Value& requireKey(const bencode::Dict& dict, const std::string& key) {
+        auto it = dict.find(key);
+        if (it == dict.end()) {
+            throw std::runtime_error("Missing required field: " + key);
+        }
+        return it->second;
     }
 
-    std::string content(static_cast<std::size_t>(file_size), '\0');
-    file.seekg(0, std::ios::beg);
-    if (file_size > 0 && !file.read(content.data(), static_cast<std::streamsize>(file_size))) {
-        throw std::runtime_error("Failed to read torrent file");
-    }
 
-    return content;
-}
 
-const bencode::Value& requireKey(const bencode::Dict& dict, const std::string& key) {
-    auto it = dict.find(key);
-    if (it == dict.end()) {
-        throw std::runtime_error("Missing required field: " + key);
-    }
-    return it->second;
 }
 
 Sha1Hash computeSha1(std::string_view data) {
@@ -42,7 +46,10 @@ Sha1Hash computeSha1(std::string_view data) {
     SHA1(reinterpret_cast<const unsigned char*>(data.data()), data.size(), hash.data());
     return hash;
 }
-
+Sha1Hash computeSha1(std::span<const std::uint8_t> data) {
+    return computeSha1(std::string_view(
+        reinterpret_cast<const char*>(data.data()), data.size()
+    ));
 }
 
 TorrentFile loadTorrentFile(const std::filesystem::path& path) {

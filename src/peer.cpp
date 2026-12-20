@@ -14,6 +14,7 @@ namespace {
 constexpr std::string_view kProtocolStr = "BitTorrent protocol";
 constexpr std::size_t kHandshakeSize = 68;           
 constexpr std::uint32_t kMaxMessageLength = 1024 * 1024; 
+constexpr std::uint32_t kBlockSize = 16384; // 16 КБ (стандарт BEP 3)
 
 std::uint32_t readBe32(const std::uint8_t* data) noexcept {
     return (static_cast<std::uint32_t>(data[0]) << 24) |
@@ -145,4 +146,53 @@ bool PeerConnection::hasPiece(std::size_t piece_index) const noexcept {
     }
     const std::size_t bit_offset = 7 - (piece_index % 8);
     return (bitfield_[byte_index] & static_cast<std::uint8_t>(1u << bit_offset)) != 0;
+}
+
+void PeerConnection::sendRequest(std::uint32_t index, std::uint32_t begin, std::uint32_t length) {
+    std::array<std::uint8_t, 12> payload{};
+    writeBe32(index, payload.data());
+    writeBe32(begin, payload.data() + 4);
+    writeBe32(length, payload.data() + 8);
+    sendMessage(MessageId::Request, payload);
+}
+
+std::vector<std::uint8_t> PeerConnection::downloadPiece(std::uint32_t piece_index, std::uint32_t piece_size) {
+    if (peer_choking_) {
+        throw std::runtime_error("Cannot download piece while choked");
+    }
+
+    std::vector<std::uint8_t> buffer(piece_size);
+    std::uint32_t offset = 0;
+
+    while (offset < piece_size) {
+        const std::uint32_t block_len = std::min(kBlockSize, piece_size - offset);
+        sendRequest(piece_index, offset, block_len);
+
+        while (true) {
+            PeerMessage msg = receiveMessage();
+            if (peer_choking_) {
+                throw std::runtime_error("Peer choked us during download");
+            }
+            if (msg.isKeepAlive() || *msg.id != MessageId::Piece) {
+                continue;
+            }
+            if (msg.payload.size() < 8) {
+                throw std::runtime_error("Malformed Piece message");
+            }
+
+            const std::uint32_t resp_index = readBe32(msg.payload.data());
+            const std::uint32_t resp_begin = readBe32(msg.payload.data() + 4);
+            const std::size_t data_len = msg.payload.size() - 8;
+
+            if (resp_index != piece_index || resp_begin != offset || data_len != block_len) {
+                throw std::runtime_error("Unexpected Piece block (index/offset/length mismatch)");
+            }
+
+            std::memcpy(buffer.data() + offset, msg.payload.data() + 8, data_len);
+            offset += block_len;
+            break;
+        }
+    }
+
+    return buffer;
 }

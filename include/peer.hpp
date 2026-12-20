@@ -57,6 +57,8 @@ public:
 
     void sendMessage(MessageId id, std::span<const std::uint8_t> payload = {});
     void sendInterested();
+    void sendRequest(std::uint32_t index, std::uint32_t begin, std::uint32_t length);
+    std::vector<std::uint8_t> downloadPiece(std::uint32_t piece_index, std::uint32_t piece_size);
 
     PeerMessage receiveMessage();
 

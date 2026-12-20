@@ -3,6 +3,8 @@
 #include <exception>
 #include <iostream>
 #include <string>
+#include <algorithm>
+#include <vector>
 
 #include "include/bencode-parser.hpp"
 #include "include/peer.hpp"
@@ -99,6 +101,25 @@ int main(int argc, char* argv[]) {
                     std::cout << "  Unchoked! Peer has piece #0: "
                               << (conn.hasPiece(0) ? "yes" : "no") << "\n";
                     unchoked = true;
+                    std::uint32_t piece_idx = 0;
+                    while (piece_idx < torrent.piece_hashes.size() && !conn.hasPiece(piece_idx)) {
+                        ++piece_idx;
+                    }
+
+                    if (piece_idx < torrent.piece_hashes.size()) {
+                        const auto piece_size = static_cast<std::uint32_t>(std::min<std::int64_t>(
+                            torrent.piece_length,
+                            torrent.length - static_cast<std::int64_t>(piece_idx) * torrent.piece_length
+                        ));
+
+                        std::cout << "  Downloading piece #" << piece_idx << " (" << piece_size << " bytes)... " << std::flush;
+                        std::vector<std::uint8_t> data = conn.downloadPiece(piece_idx, piece_size);
+
+                        // Якщо твій computeSha1 приймає std::string_view замість std::span<const uint8_t>,
+                        // передай: std::string_view(reinterpret_cast<const char*>(data.data()), data.size())
+                        bool hash_ok = (computeSha1(data) == torrent.piece_hashes[piece_idx]);
+                        std::cout << (hash_ok ? "SHA-1 OK!\n" : "SHA-1 MISMATCH!\n");
+                    }
                     break;
                 }
                 std::cout << "    Peer did not unchoke, trying next...\n";
