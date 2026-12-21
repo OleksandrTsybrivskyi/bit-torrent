@@ -16,8 +16,8 @@ struct Peer {
 };
 
 struct TrackerResponse {
-    std::int64_t interval = 0; // Інтервал у секундах, через який варто повторно опитувати трекер
-    std::vector<Peer> peers;   // Список доступних пірів
+    std::int64_t interval = 0;
+    std::vector<Peer> peers;  
 };
 
 PeerId generatePeerId();

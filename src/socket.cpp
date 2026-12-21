@@ -116,7 +116,7 @@ void TcpSocket::sendAll(std::span<const std::uint8_t> data) {
 
         if (n < 0) {
             if (errno == EINTR) {
-                continue; // Виклик перервано сигналом ОС — просто повторюємо
+                continue; 
             }
             throw std::runtime_error(std::string("send failed: ") + std::strerror(errno));
         }

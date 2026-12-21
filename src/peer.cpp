@@ -14,7 +14,8 @@ namespace {
 constexpr std::string_view kProtocolStr = "BitTorrent protocol";
 constexpr std::size_t kHandshakeSize = 68;           
 constexpr std::uint32_t kMaxMessageLength = 1024 * 1024; 
-constexpr std::uint32_t kBlockSize = 16384; // 16 КБ (стандарт BEP 3)
+constexpr std::uint32_t kBlockSize = 16384; 
+
 
 std::uint32_t readBe32(const std::uint8_t* data) noexcept {
     return (static_cast<std::uint32_t>(data[0]) << 24) |

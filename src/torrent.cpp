@@ -29,10 +29,10 @@ namespace {
         return content;
     }
 
-    const bencode::Value& requireKey(const bencode::Dict& dict, const std::string& key) {
+    const bencode::Value& requireKey(const bencode::Dict& dict, const char* key) {
         auto it = dict.find(key);
         if (it == dict.end()) {
-            throw std::runtime_error("Missing required field: " + key);
+            throw std::runtime_error(std::string("Missing required field: ") + key);
         }
         return it->second;
     }
