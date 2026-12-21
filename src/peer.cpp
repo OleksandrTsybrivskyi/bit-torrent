@@ -15,6 +15,7 @@ constexpr std::string_view kProtocolStr = "BitTorrent protocol";
 constexpr std::size_t kHandshakeSize = 68;           
 constexpr std::uint32_t kMaxMessageLength = 1024 * 1024; 
 constexpr std::uint32_t kBlockSize = 16384; 
+constexpr std::size_t kMaxPipeline = 10; 
 
 
 std::uint32_t readBe32(const std::uint8_t* data) noexcept {
@@ -156,42 +157,62 @@ void PeerConnection::sendRequest(std::uint32_t index, std::uint32_t begin, std::
     writeBe32(length, payload.data() + 8);
     sendMessage(MessageId::Request, payload);
 }
-
 std::vector<std::uint8_t> PeerConnection::downloadPiece(std::uint32_t piece_index, std::uint32_t piece_size) {
     if (peer_choking_) {
         throw std::runtime_error("Cannot download piece while choked");
     }
+    if (piece_size == 0) {
+        return {};
+    }
 
     std::vector<std::uint8_t> buffer(piece_size);
-    std::uint32_t offset = 0;
+    const std::uint32_t num_blocks =
+        piece_size / kBlockSize + (piece_size % kBlockSize != 0 ? 1u : 0u);
+    std::vector<bool> received(num_blocks, false);
 
-    while (offset < piece_size) {
-        const std::uint32_t block_len = std::min(kBlockSize, piece_size - offset);
-        sendRequest(piece_index, offset, block_len);
+    std::uint32_t next_block = 0;
+    std::uint32_t received_count = 0;
+    std::size_t in_flight = 0;
 
-        while (true) {
-            PeerMessage msg = receiveMessage();
-            if (peer_choking_) {
-                throw std::runtime_error("Peer choked us during download");
-            }
-            if (msg.isKeepAlive() || *msg.id != MessageId::Piece) {
-                continue;
-            }
-            if (msg.payload.size() < 8) {
-                throw std::runtime_error("Malformed Piece message");
-            }
+    while (received_count < num_blocks) {
+        while (in_flight < kMaxPipeline && next_block < num_blocks) {
+            const std::uint32_t offset = next_block * kBlockSize;
+            const std::uint32_t block_len = std::min(kBlockSize, piece_size - offset);
+            sendRequest(piece_index, offset, block_len);
+            ++next_block;
+            ++in_flight;
+        }
 
-            const std::uint32_t resp_index = readBe32(msg.payload.data());
-            const std::uint32_t resp_begin = readBe32(msg.payload.data() + 4);
-            const std::size_t data_len = msg.payload.size() - 8;
+        PeerMessage msg = receiveMessage();
+        if (peer_choking_) {
+            throw std::runtime_error("Peer choked us during download");
+        }
+        if (msg.isKeepAlive() || *msg.id != MessageId::Piece) {
+            continue;
+        }
+        if (msg.payload.size() < 8) {
+            throw std::runtime_error("Malformed Piece message");
+        }
 
-            if (resp_index != piece_index || resp_begin != offset || data_len != block_len) {
-                throw std::runtime_error("Unexpected Piece block (index/offset/length mismatch)");
-            }
+        const std::uint32_t resp_index = readBe32(msg.payload.data());
+        const std::uint32_t resp_begin = readBe32(msg.payload.data() + 4);
+        const std::size_t data_len = msg.payload.size() - 8;
 
-            std::memcpy(buffer.data() + offset, msg.payload.data() + 8, data_len);
-            offset += block_len;
-            break;
+        if (resp_index != piece_index || resp_begin >= piece_size || resp_begin % kBlockSize != 0) {
+            throw std::runtime_error("Unexpected Piece block (index/offset mismatch)");
+        }
+
+        const std::uint32_t expected_len = std::min(kBlockSize, piece_size - resp_begin);
+        if (data_len != expected_len) {
+            throw std::runtime_error("Unexpected Piece block length");
+        }
+
+        const std::uint32_t block_idx = resp_begin / kBlockSize;
+        if (!received[block_idx]) {
+            std::memcpy(buffer.data() + resp_begin, msg.payload.data() + 8, data_len);
+            received[block_idx] = true;
+            ++received_count;
+            --in_flight;
         }
     }
 
